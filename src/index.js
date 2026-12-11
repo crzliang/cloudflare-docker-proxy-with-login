@@ -1,13 +1,17 @@
 /**
- * Cloudflare Worker - 前后端鉴权彻底解耦的私有 Docker 多仓库代理
+ * Cloudflare Worker - 前后端鉴权彻底解耦的私有 Docker 多仓库代理（单域名一次登录版）
  *
  * 核心特性：
- * 1. 多仓库子域名路由（基于 CUSTOM_DOMAIN）
- *    - docker.<domain> -> https://registry-1.docker.io（自动补全官方镜像 library/ 前缀）
- *    - ghcr.<domain>   -> https://ghcr.io
- *    - gcr.<domain>    -> https://gcr.io
- *    - quay.<domain>   -> https://quay.io
- *    - k8s.<domain>    -> https://registry.k8s.io
+ * 1. 单域名一次登录拉取全平台镜像（路径前缀路由，默认走 Docker Hub，同时兼容传统多子域名路由）：
+ *    只需 `docker login <你的域名>` 一次，即可拉取全部 5 大仓库：
+ *    - Docker Hub 官方镜像：<domain>/nginx:alpine            -> https://registry-1.docker.io/v2/library/nginx/...
+ *    - Docker Hub 常规镜像：<domain>/bitnami/redis:latest    -> https://registry-1.docker.io/v2/bitnami/redis/...
+ *    - Docker Hub 显式前缀：<domain>/docker.io/nginx:alpine  -> https://registry-1.docker.io/v2/library/nginx/...
+ *    - GHCR：               <domain>/ghcr/<owner>/<repo>     或 <domain>/ghcr.io/<owner>/<repo>
+ *    - GCR：                <domain>/gcr/<project>/<repo>    或 <domain>/gcr.io/<project>/<repo>
+ *    - Quay：               <domain>/quay/<org>/<repo>       或 <domain>/quay.io/<org>/<repo>
+ *    - K8s：                <domain>/k8s/<image>             或 <domain>/registry.k8s.io/<image>
+ *    （若同时配置了 CUSTOM_DOMAIN 为根域名并绑定 ghcr/gcr/quay/k8s.<domain>，仍自动兼容）
  * 2. Worker 独立 Basic Auth 鉴权（SHA-256 + timingSafeEqual 常量时间比对），
  *    鉴权通过后立即删除客户端 Authorization 请求头，绝不透传给上游。
  * 3. Worker 后台自动换取上游 Bearer Token（不透传上游 401 WWW-Authenticate），
@@ -17,13 +21,62 @@
  *    跟随重定向时绝不携带任何 Authorization 头，并流式返回响应体。
  */
 
-/** 子域名前缀到上游 Registry 的映射表 */
-const UPSTREAM_ROUTES = Object.freeze({
-  docker: "https://registry-1.docker.io",
-  ghcr: "https://ghcr.io",
-  gcr: "https://gcr.io",
-  quay: "https://quay.io",
-  k8s: "https://registry.k8s.io",
+/** 默认上游（无路径前缀时默认代理到 Docker Hub） */
+const DEFAULT_UPSTREAM = Object.freeze({
+  upstreamOrigin: "https://registry-1.docker.io",
+  isDockerHub: true,
+});
+
+/** 单域名路径前缀到上游 Registry 的映射表（同时支持短前缀与完整上游域名） */
+const PATH_PREFIX_ROUTES = Object.freeze({
+  "docker.io": {
+    upstreamOrigin: "https://registry-1.docker.io",
+    isDockerHub: true,
+  },
+  "registry-1.docker.io": {
+    upstreamOrigin: "https://registry-1.docker.io",
+    isDockerHub: true,
+  },
+  ghcr: {
+    upstreamOrigin: "https://ghcr.io",
+    isDockerHub: false,
+  },
+  "ghcr.io": {
+    upstreamOrigin: "https://ghcr.io",
+    isDockerHub: false,
+  },
+  gcr: {
+    upstreamOrigin: "https://gcr.io",
+    isDockerHub: false,
+  },
+  "gcr.io": {
+    upstreamOrigin: "https://gcr.io",
+    isDockerHub: false,
+  },
+  quay: {
+    upstreamOrigin: "https://quay.io",
+    isDockerHub: false,
+  },
+  "quay.io": {
+    upstreamOrigin: "https://quay.io",
+    isDockerHub: false,
+  },
+  k8s: {
+    upstreamOrigin: "https://registry.k8s.io",
+    isDockerHub: false,
+  },
+  "registry.k8s.io": {
+    upstreamOrigin: "https://registry.k8s.io",
+    isDockerHub: false,
+  },
+});
+
+/** 兼容多子域名模式下的专属子域名映射（docker.<domain> 走统一模式，既可拉 Docker Hub 也可带前缀拉其他源） */
+const DEDICATED_SUBDOMAIN_ROUTES = Object.freeze({
+  ghcr: { upstreamOrigin: "https://ghcr.io", isDockerHub: false },
+  gcr: { upstreamOrigin: "https://gcr.io", isDockerHub: false },
+  quay: { upstreamOrigin: "https://quay.io", isDockerHub: false },
+  k8s: { upstreamOrigin: "https://registry.k8s.io", isDockerHub: false },
 });
 
 /** 默认 Token 缓存时长（秒）：5 分钟 */
@@ -62,21 +115,12 @@ export default {
    * @returns {Promise<Response>}
    */
   async fetch(request, env, ctx) {
-    // 1. 基础配置检查（Fail-Closed：未配置账号密码或域名时拒绝服务，防止裸奔）
+    // 1. 基础配置检查（Fail-Closed：未配置账号密码时拒绝服务，防止裸奔）
     if (!env.AUTH_USER || !env.AUTH_PASS) {
       return jsonError(
         500,
         "INTERNAL_ERROR",
         "Worker misconfigured: AUTH_USER and AUTH_PASS secrets must be set."
-      );
-    }
-
-    const customDomain = normalizeDomain(env.CUSTOM_DOMAIN);
-    if (!customDomain) {
-      return jsonError(
-        500,
-        "INTERNAL_ERROR",
-        "Worker misconfigured: CUSTOM_DOMAIN must be set."
       );
     }
 
@@ -91,10 +135,11 @@ export default {
       return unauthorizedClientResponse();
     }
 
-    // 3. 根据 Host 子域名前缀路由到对应上游仓库
+    // 3. 校验域名并解析路由模式（支持单域名统一登录模式 + 兼容传统多子域名模式）
     const incomingUrl = new URL(request.url);
-    const route = resolveUpstreamRoute(incomingUrl.hostname, customDomain);
-    if (!route) {
+    const customDomain = normalizeDomain(env.CUSTOM_DOMAIN);
+    const hostMode = resolveHostMode(incomingUrl.hostname, customDomain);
+    if (!hostMode) {
       return jsonError(
         404,
         "NAME_UNKNOWN",
@@ -107,8 +152,8 @@ export default {
     const sanitizedHeaders = buildSanitizedUpstreamHeaders(request.headers);
 
     // 5. 处理 Docker Registry v2 根路径探测（docker login / pull 初始化检查）
-    //    客户端已通过 Worker Basic Auth 校验，直接返回 200 OK，避免部分上游（如 ghcr.io）
-    //    对匿名 /v2/ 探测返回 401 导致 docker login 失败，同时减少多余的子请求开销。
+    //    客户端已通过 Worker Basic Auth 校验，直接返回 200 OK，
+    //    使单次 `docker login <domain>` 即可畅通所有上游仓库。
     if (
       (incomingUrl.pathname === "/v2" || incomingUrl.pathname === "/v2/") &&
       (request.method === "GET" || request.method === "HEAD")
@@ -122,13 +167,12 @@ export default {
       });
     }
 
-    // 6. 构造上游请求 URL（仅针对 Docker Hub 自动补全官方镜像缺失的 library/ 前缀）
-    const upstreamPath =
-      route.prefix === "docker"
-        ? rewriteDockerHubPath(incomingUrl.pathname)
-        : incomingUrl.pathname;
-
-    const upstreamUrl = new URL(upstreamPath + incomingUrl.search, route.upstreamOrigin);
+    // 6. 解析目标上游仓库与重写后的上游路径
+    const { upstreamOrigin, upstreamPath } = resolveUpstreamTarget(
+      hostMode,
+      incomingUrl.pathname
+    );
+    const upstreamUrl = new URL(upstreamPath + incomingUrl.search, upstreamOrigin);
 
     // 非 GET/HEAD 请求提前缓存 body，避免 401 重试或 307 重定向时触发 Body already used
     const requestBody =
@@ -143,7 +187,7 @@ export default {
         method: request.method,
         baseHeaders: sanitizedHeaders,
         body: requestBody,
-        customDomain,
+        cacheHostname: incomingUrl.hostname.toLowerCase(),
         env,
         ctx,
       });
@@ -258,40 +302,119 @@ function unauthorizedClientResponse() {
 }
 
 /* ============================================================================
- * 路由与路径重写模块
+ * 路由与路径重写模块（支持单域名路径前缀 + 兼容多子域名）
  * ========================================================================== */
 
 /**
- * 标准化根域名（去除空白与首尾点号，转小写）
+ * 标准化域名（去除协议头、空白与首尾点号，转小写）
  * @param {string | undefined} domain
  * @returns {string}
  */
 function normalizeDomain(domain) {
   if (!domain) return "";
-  return domain.trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+  return domain
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "")
+    .replace(/^\.+|\.+$/g, "");
 }
 
 /**
- * 根据请求 Host 与 CUSTOM_DOMAIN 解析目标上游仓库
+ * 解析当前请求 Host 的工作模式：
+ * - 未设置 CUSTOM_DOMAIN：所有绑定到本 Worker 的域名均以单域名统一模式（unified）工作
+ * - 设置 CUSTOM_DOMAIN 为单域名（如 hub.example.com）：精确匹配该域名，以 unified 模式工作
+ * - 设置 CUSTOM_DOMAIN 为根域名（如 example.com）：
+ *     - docker.<domain> 以 unified 模式工作（默认 Docker Hub，且支持 /ghcr/、/k8s/ 等前缀）
+ *     - ghcr/gcr/quay/k8s.<domain> 以 dedicated 模式直连对应上游（向下兼容）
  * @param {string} hostname
  * @param {string} customDomain
- * @returns {{ prefix: string, upstreamOrigin: string } | null}
+ * @returns {{ mode: "unified" } | { mode: "dedicated", target: { upstreamOrigin: string, isDockerHub: boolean } } | null}
  */
-function resolveUpstreamRoute(hostname, customDomain) {
+function resolveHostMode(hostname, customDomain) {
   const lowerHost = hostname.toLowerCase();
+
+  // 未限制 CUSTOM_DOMAIN 时，任意已绑定域名直接进入单域名统一模式
+  if (!customDomain) {
+    return { mode: "unified" };
+  }
+
+  // 精确匹配自定义单域名（例如 CUSTOM_DOMAIN = "hub.example.com" 或 "docker.example.com"）
+  if (lowerHost === customDomain) {
+    return { mode: "unified" };
+  }
+
+  // 兼容根域名下的子域名绑定（例如 CUSTOM_DOMAIN = "example.com"）
   const suffix = `.${customDomain}`;
-
-  if (!lowerHost.endsWith(suffix)) {
-    return null;
+  if (lowerHost.endsWith(suffix)) {
+    const prefix = lowerHost.slice(0, -suffix.length);
+    if (prefix === "docker") {
+      return { mode: "unified" };
+    }
+    const dedicated = DEDICATED_SUBDOMAIN_ROUTES[prefix];
+    if (dedicated) {
+      return { mode: "dedicated", target: dedicated };
+    }
   }
 
-  const prefix = lowerHost.slice(0, -suffix.length);
-  const upstreamOrigin = UPSTREAM_ROUTES[prefix];
-  if (!upstreamOrigin) {
-    return null;
+  return null;
+}
+
+/**
+ * 根据工作模式与请求路径解析最终上游 Origin 与路径：
+ * - unified（单域名一次登录模式）：
+ *     /v2/ghcr/owner/repo/manifests/tag      -> https://ghcr.io/v2/owner/repo/manifests/tag
+ *     /v2/ghcr.io/owner/repo/manifests/tag   -> https://ghcr.io/v2/owner/repo/manifests/tag
+ *     /v2/gcr/proj/img/manifests/tag         -> https://gcr.io/v2/proj/img/manifests/tag
+ *     /v2/quay/org/repo/manifests/tag        -> https://quay.io/v2/org/repo/manifests/tag
+ *     /v2/k8s/pause/manifests/3.9            -> https://registry.k8s.io/v2/pause/manifests/3.9
+ *     /v2/registry.k8s.io/pause/manifests/3.9 -> https://registry.k8s.io/v2/pause/manifests/3.9
+ *     /v2/docker.io/nginx/manifests/latest   -> https://registry-1.docker.io/v2/library/nginx/manifests/latest
+ *     /v2/nginx/manifests/latest             -> https://registry-1.docker.io/v2/library/nginx/manifests/latest
+ *     /v2/bitnami/redis/manifests/latest     -> https://registry-1.docker.io/v2/bitnami/redis/manifests/latest
+ *     /v2/docker/dockerfile/manifests/1      -> https://registry-1.docker.io/v2/docker/dockerfile/manifests/1
+ * - dedicated（兼容多子域名模式）：直连对应子域名上游
+ *
+ * @param {{ mode: "unified" } | { mode: "dedicated", target: { upstreamOrigin: string, isDockerHub: boolean } }} hostMode
+ * @param {string} pathname
+ * @returns {{ upstreamOrigin: string, upstreamPath: string }}
+ */
+function resolveUpstreamTarget(hostMode, pathname) {
+  if (hostMode.mode === "dedicated") {
+    return {
+      upstreamOrigin: hostMode.target.upstreamOrigin,
+      upstreamPath: hostMode.target.isDockerHub
+        ? rewriteDockerHubPath(pathname)
+        : pathname,
+    };
   }
 
-  return { prefix, upstreamOrigin };
+  // 单域名模式：检查是否包含上游路径前缀（要求前缀之后至少还有一段镜像名）
+  const prefixMatch = pathname.match(
+    /^\/v2\/([^/]+)\/(.+?)\/(manifests|blobs|tags|referrers)(\/.*)?$/
+  );
+
+  if (prefixMatch) {
+    const candidatePrefix = prefixMatch[1].toLowerCase();
+    const prefixRoute = PATH_PREFIX_ROUTES[candidatePrefix];
+    if (prefixRoute) {
+      const strippedPath = `/v2/${prefixMatch[2]}/${prefixMatch[3]}${
+        prefixMatch[4] || ""
+      }`;
+      return {
+        upstreamOrigin: prefixRoute.upstreamOrigin,
+        upstreamPath: prefixRoute.isDockerHub
+          ? rewriteDockerHubPath(strippedPath)
+          : strippedPath,
+      };
+    }
+  }
+
+  // 无匹配路径前缀时，默认路由至 Docker Hub（并自动补全单段官方镜像的 library/ 前缀）
+  return {
+    upstreamOrigin: DEFAULT_UPSTREAM.upstreamOrigin,
+    upstreamPath: rewriteDockerHubPath(pathname),
+  };
 }
 
 /**
@@ -354,7 +477,7 @@ async function fetchUpstreamWithAuthAndRedirects({
   method,
   baseHeaders,
   body,
-  customDomain,
+  cacheHostname,
   env,
   ctx,
 }) {
@@ -389,7 +512,7 @@ async function fetchUpstreamWithAuthAndRedirects({
           baseHeaders: hopHeaders,
           body: currentBody,
           challenge,
-          customDomain,
+          cacheHostname,
           env,
           ctx,
         });
@@ -449,13 +572,13 @@ async function retryWithUpstreamToken({
   baseHeaders,
   body,
   challenge,
-  customDomain,
+  cacheHostname,
   env,
   ctx,
 }) {
   const tokenResult = await getUpstreamBearerToken({
     challenge,
-    customDomain,
+    cacheHostname,
     env,
     ctx,
     forceRefresh: false,
@@ -485,7 +608,7 @@ async function retryWithUpstreamToken({
 
     const freshToken = await getUpstreamBearerToken({
       challenge,
-      customDomain,
+      cacheHostname,
       env,
       ctx,
       forceRefresh: true,
@@ -565,7 +688,7 @@ function parseBearerChallenge(header) {
  */
 async function getUpstreamBearerToken({
   challenge,
-  customDomain,
+  cacheHostname,
   env,
   ctx,
   forceRefresh,
@@ -594,7 +717,7 @@ async function getUpstreamBearerToken({
     useDockerPat ? `docker-pat:${env.DOCKER_USER}` : "anonymous",
   ].join("\n");
 
-  const cacheKeyUrl = await buildTokenCacheKeyUrl(customDomain, cacheIdentity);
+  const cacheKeyUrl = await buildTokenCacheKeyUrl(cacheHostname, cacheIdentity);
   const cache = typeof caches !== "undefined" ? caches.default : null;
 
   // 1. 尝试从 caches.default 读取缓存 Token
@@ -757,11 +880,11 @@ function jsonError(status, code, message) {
 
 /**
  * 使用 SHA-256 为 Token 缓存构造定长、合法的 URL Key
- * @param {string} customDomain
+ * @param {string} cacheHostname
  * @param {string} identity
  * @returns {Promise<string>}
  */
-async function buildTokenCacheKeyUrl(customDomain, identity) {
+async function buildTokenCacheKeyUrl(cacheHostname, identity) {
   const hashBuffer = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(identity)
@@ -769,7 +892,7 @@ async function buildTokenCacheKeyUrl(customDomain, identity) {
   const hashHex = Array.from(new Uint8Array(hashBuffer))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-  return `https://${customDomain}/__worker_token_cache__/${hashHex}`;
+  return `https://${cacheHostname}/__worker_token_cache__/${hashHex}`;
 }
 
 /**
