@@ -3,13 +3,14 @@
  *
  * 核心特性：
  * 1. 单域名一次登录拉取全平台镜像（路径前缀路由，默认走 Docker Hub，同时兼容传统多子域名路由）：
- *    只需 `docker login reg.example.com` 一次，即可通过统一路径前缀拉取全部 5 大仓库：
- *    - Docker Hub：reg.example.com/docker/nginx:alpine       （也支持省略前缀 reg.example.com/nginx:alpine 或 docker.io/）
- *                  reg.example.com/docker/bitnami/redis:7
- *    - GHCR：      reg.example.com/ghcr/<owner>/<repo>       （也支持 ghcr.io/）
- *    - GCR：       reg.example.com/gcr/<project>/<repo>      （也支持 gcr.io/）
- *    - Quay：      reg.example.com/quay/<org>/<repo>         （也支持 quay.io/）
- *    - K8s：       reg.example.com/k8s/<image>               （也支持 registry.k8s.io/）
+ *    只需 `docker login reg.example.com` 一次，即可拉取全部 5 大仓库：
+ *    - Docker Hub（默认）：reg.example.com/nginx:alpine        -> https://registry-1.docker.io/v2/library/nginx/...
+ *                         reg.example.com/bitnami/redis:7     -> https://registry-1.docker.io/v2/bitnami/redis/...
+ *                         reg.example.com/docker/dockerfile:1 -> https://registry-1.docker.io/v2/docker/dockerfile/...
+ *    - GHCR：             reg.example.com/ghcr/<owner>/<repo> （也支持 ghcr.io/）
+ *    - GCR：              reg.example.com/gcr/<project>/<repo>（也支持 gcr.io/）
+ *    - Quay：             reg.example.com/quay/<org>/<repo>   （也支持 quay.io/）
+ *    - K8s：              reg.example.com/k8s/<image>         （也支持 registry.k8s.io/）
  *    （若同时配置了 CUSTOM_DOMAIN 为根域名并绑定 ghcr/gcr/quay/k8s.<domain>，仍自动兼容）
  * 2. Worker 独立 Basic Auth 鉴权（SHA-256 + timingSafeEqual 常量时间比对），
  *    鉴权通过后立即删除客户端 Authorization 请求头，绝不透传给上游。
@@ -26,12 +27,8 @@ const DEFAULT_UPSTREAM = Object.freeze({
   isDockerHub: true,
 });
 
-/** 单域名路径前缀到上游 Registry 的映射表（同时支持短前缀与完整上游域名） */
+/** 单域名路径前缀到上游 Registry 的映射表（无前缀默认走 Docker Hub，避免与 docker/* 官方命名空间冲突） */
 const PATH_PREFIX_ROUTES = Object.freeze({
-  docker: {
-    upstreamOrigin: "https://registry-1.docker.io",
-    isDockerHub: true,
-  },
   "docker.io": {
     upstreamOrigin: "https://registry-1.docker.io",
     isDockerHub: true,
@@ -372,11 +369,10 @@ function resolveHostMode(hostname, customDomain) {
  *     /v2/quay/org/repo/manifests/tag        -> https://quay.io/v2/org/repo/manifests/tag
  *     /v2/k8s/pause/manifests/3.9            -> https://registry.k8s.io/v2/pause/manifests/3.9
  *     /v2/registry.k8s.io/pause/manifests/3.9 -> https://registry.k8s.io/v2/pause/manifests/3.9
- *     /v2/docker/nginx/manifests/latest      -> https://registry-1.docker.io/v2/library/nginx/manifests/latest
- *     /v2/docker/bitnami/redis/manifests/7   -> https://registry-1.docker.io/v2/bitnami/redis/manifests/7
  *     /v2/docker.io/nginx/manifests/latest   -> https://registry-1.docker.io/v2/library/nginx/manifests/latest
  *     /v2/nginx/manifests/latest             -> https://registry-1.docker.io/v2/library/nginx/manifests/latest
  *     /v2/bitnami/redis/manifests/latest     -> https://registry-1.docker.io/v2/bitnami/redis/manifests/latest
+ *     /v2/docker/dockerfile/manifests/1      -> https://registry-1.docker.io/v2/docker/dockerfile/manifests/1
  * - dedicated（兼容多子域名模式）：直连对应子域名上游
  *
  * @param {{ mode: "unified" } | { mode: "dedicated", target: { upstreamOrigin: string, isDockerHub: boolean } }} hostMode

@@ -4,12 +4,12 @@
 
 ## 核心特性
 
-- **单域名一次登录，全平台拉取**（统一路径前缀路由，同时支持完整上游域名；Docker Hub 也支持省略 `/docker` 前缀）：
+- **单域名一次登录，全平台拉取**（默认直通 Docker Hub，其余仓库通过路径前缀区分，同时支持完整上游域名）：
 
-  | 上游仓库 | 统一短前缀写法（推荐） | 完整上游域名写法 |
+  | 上游仓库 | 推荐写法 | 完整上游域名写法 |
   | --- | --- | --- |
-  | Docker Hub 官方镜像 | `reg.example.com/docker/nginx:alpine`（或直接 `reg.example.com/nginx:alpine`） | `reg.example.com/docker.io/nginx:alpine` |
-  | Docker Hub 常规镜像 | `reg.example.com/docker/bitnami/redis:latest` | `reg.example.com/docker.io/bitnami/redis:latest` |
+  | Docker Hub 官方镜像 | `reg.example.com/nginx:alpine` | `reg.example.com/docker.io/nginx:alpine` |
+  | Docker Hub 常规镜像 | `reg.example.com/bitnami/redis:latest` | `reg.example.com/docker.io/bitnami/redis:latest` |
   | GHCR (`ghcr.io`) | `reg.example.com/ghcr/<owner>/<repo>:<tag>` | `reg.example.com/ghcr.io/<owner>/<repo>:<tag>` |
   | GCR (`gcr.io`) | `reg.example.com/gcr/<project>/<repo>:<tag>` | `reg.example.com/gcr.io/<project>/<repo>:<tag>` |
   | Quay (`quay.io`) | `reg.example.com/quay/<org>/<repo>:<tag>` | `reg.example.com/quay.io/<org>/<repo>:<tag>` |
@@ -48,11 +48,10 @@ curl -i https://reg.example.com/v2/
 docker login reg.example.com -u <AUTH_USER>
 
 # 3. 拉取全部 5 大仓库镜像
-# Docker Hub 官方镜像（自动补全 library/，前缀 /docker 可写可省略）
-docker pull reg.example.com/docker/nginx:alpine
+# Docker Hub（默认，无需前缀；官方镜像自动补全 library/）
 docker pull reg.example.com/nginx:alpine
-# Docker Hub 常规镜像
-docker pull reg.example.com/docker/bitnami/redis:latest
+docker pull reg.example.com/bitnami/redis:latest
+docker pull reg.example.com/docker/dockerfile:1
 
 # GHCR
 docker pull reg.example.com/ghcr/linuxserver/nginx:latest
