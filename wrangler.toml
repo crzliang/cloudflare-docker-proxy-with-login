@@ -3,37 +3,23 @@ main = "src/index.js"
 compatibility_date = "2025-01-01"
 
 # ============================================================================
-# Cloudflare Dashboard 直接导入 GitHub 仓库说明（单域名一次登录）：
-# ----------------------------------------------------------------------------
-# 只需绑定 1 个自定义域名（例如 reg.example.com），
-# 客户端 `docker login reg.example.com` 一次即可拉取 Docker Hub / GHCR / GCR / Quay / K8s。
-#
-# 推荐配置方式（直接在 Cloudflare Dashboard 中配置，无需修改本文件）：
-# 1. Settings -> Domains & Routes -> Add -> Custom Domain，仅需添加 1 个域名：
-#      reg.<你的域名>
-# 2. Settings -> Variables and Secrets -> Add：
-#      - Secret | AUTH_USER       = <自定义登录账号>                （必填）
-#      - Secret | AUTH_PASS       = <自定义登录密码>                （必填）
-#      - Text   | CUSTOM_DOMAIN   = reg.<你的域名>                 （可选，不填则任意已绑定域名均可用）
-#      - Text   | TOKEN_CACHE_TTL = 300                            （可选，默认 300 秒）
-#      - Secret | DOCKER_USER     = <Docker Hub 用户名>            （可选，仅作用于 auth.docker.io）
-#      - Secret | DOCKER_PAT      = <Docker Hub PAT>               （可选，仅作用于 auth.docker.io）
-# 3. （可选）绑定自定义域名后，在 Domains & Routes 中关闭默认的 workers.dev 路由。
+# 运行时普通环境变量（与 Cloudflare Dashboard 保持同步）
+# ============================================================================
+[vars]
+CUSTOM_DOMAIN = "reg.crzliang.com"
+TOKEN_CACHE_TTL = "300"
+
+# ============================================================================
+# 敏感凭据（严禁明文写入此文件！请在 Cloudflare Dashboard ->
+# Settings -> Variables and Secrets 中以 Secret 类型配置，或用 CLI 注入）：
+#   npx wrangler secret put AUTH_USER     # 必填：自有登录账号
+#   npx wrangler secret put AUTH_PASS     # 必填：自有登录密码
+#   npx wrangler secret put DOCKER_USER   # 可选：Docker Hub 用户名（仅作用于 auth.docker.io）
+#   npx wrangler secret put DOCKER_PAT    # 可选：Docker Hub PAT（仅作用于 auth.docker.io）
 # ============================================================================
 
-# 若改用本地 `npx wrangler deploy` 管理域名与普通变量，可取消以下注释并替换为你自己的域名：
+# 如需改由 wrangler.toml 托管自定义域名路由，可取消以下注释：
 # workers_dev = false
-#
 # routes = [
-#   { pattern = "reg.example.com", custom_domain = true }
+#   { pattern = "reg.crzliang.com", custom_domain = true }
 # ]
-#
-# [vars]
-# CUSTOM_DOMAIN = "reg.example.com"
-# TOKEN_CACHE_TTL = "300"
-#
-# 本地 CLI 注入敏感凭据命令：
-#   npx wrangler secret put AUTH_USER
-#   npx wrangler secret put AUTH_PASS
-#   npx wrangler secret put DOCKER_USER
-#   npx wrangler secret put DOCKER_PAT
