@@ -1,19 +1,19 @@
 # cloudflare-docker-proxy-with-login
 
-基于 Cloudflare Worker（ES Modules）实现的前后端鉴权彻底解耦的私有 Docker 多仓库代理。**只需绑定 1 个域名、执行 1 次 `docker login`**，即可拉取 Docker Hub、GHCR、GCR、Quay、K8s 全部镜像。
+基于 Cloudflare Worker（ES Modules）实现的前后端鉴权彻底解耦的私有 Docker 多仓库代理。**只需绑定 1 个域名（如 `reg.example.com`）、执行 1 次 `docker login`**，即可拉取 Docker Hub、GHCR、GCR、Quay、K8s 全部镜像。
 
 ## 核心特性
 
-- **单域名一次登录，全平台拉取**（路径前缀路由，默认直通 Docker Hub，同时兼容完整上游域名与短前缀）：
+- **单域名一次登录，全平台拉取**（统一路径前缀路由，同时支持完整上游域名；Docker Hub 也支持省略 `/docker` 前缀）：
 
-  | 上游仓库 | 短前缀写法（推荐） | 完整域名写法（直接加前缀即可） |
+  | 上游仓库 | 统一短前缀写法（推荐） | 完整上游域名写法 |
   | --- | --- | --- |
-  | Docker Hub 官方镜像 | `<domain>/nginx:alpine` | `<domain>/docker.io/nginx:alpine` |
-  | Docker Hub 常规镜像 | `<domain>/bitnami/redis:latest` | `<domain>/docker.io/bitnami/redis:latest` |
-  | GHCR (`ghcr.io`) | `<domain>/ghcr/<owner>/<repo>:<tag>` | `<domain>/ghcr.io/<owner>/<repo>:<tag>` |
-  | GCR (`gcr.io`) | `<domain>/gcr/<project>/<repo>:<tag>` | `<domain>/gcr.io/<project>/<repo>:<tag>` |
-  | Quay (`quay.io`) | `<domain>/quay/<org>/<repo>:<tag>` | `<domain>/quay.io/<org>/<repo>:<tag>` |
-  | K8s (`registry.k8s.io`) | `<domain>/k8s/<image>:<tag>` | `<domain>/registry.k8s.io/<image>:<tag>` |
+  | Docker Hub 官方镜像 | `reg.example.com/docker/nginx:alpine`（或直接 `reg.example.com/nginx:alpine`） | `reg.example.com/docker.io/nginx:alpine` |
+  | Docker Hub 常规镜像 | `reg.example.com/docker/bitnami/redis:latest` | `reg.example.com/docker.io/bitnami/redis:latest` |
+  | GHCR (`ghcr.io`) | `reg.example.com/ghcr/<owner>/<repo>:<tag>` | `reg.example.com/ghcr.io/<owner>/<repo>:<tag>` |
+  | GCR (`gcr.io`) | `reg.example.com/gcr/<project>/<repo>:<tag>` | `reg.example.com/gcr.io/<project>/<repo>:<tag>` |
+  | Quay (`quay.io`) | `reg.example.com/quay/<org>/<repo>:<tag>` | `reg.example.com/quay.io/<org>/<repo>:<tag>` |
+  | K8s (`registry.k8s.io`) | `reg.example.com/k8s/<image>:<tag>` | `reg.example.com/registry.k8s.io/<image>:<tag>` |
 
   > 注：如果仍配置了根域名 `CUSTOM_DOMAIN=example.com` 并绑定了 `ghcr/gcr/quay/k8s.example.com`，代码亦向下兼容多子域名模式。
 
@@ -30,44 +30,39 @@
    | --- | --- | --- | --- |
    | `AUTH_USER` | Secret | 是 | 客户端 `docker login` 使用的自有账号 |
    | `AUTH_PASS` | Secret | 是 | 客户端 `docker login` 使用的自有密码 |
-   | `CUSTOM_DOMAIN` | Text | 否 | 限制允许访问的域名（如 `hub.example.com`）；不填则任意已绑定域名均可使用 |
+   | `CUSTOM_DOMAIN` | Text | 否 | 限制允许访问的域名（如 `reg.example.com`）；不填则任意已绑定域名均可使用 |
    | `TOKEN_CACHE_TTL` | Text | 否 | 上游 Token 缓存秒数，默认 `300`（5 分钟） |
    | `DOCKER_USER` | Secret | 否 | Docker Hub 用户名（仅用于 `auth.docker.io` 提额） |
    | `DOCKER_PAT` | Secret | 否 | Docker Hub Personal Access Token（仅用于 `auth.docker.io`） |
 
-3. 进入 **Settings** → **Domains & Routes** → **Add** → **Custom Domain**，**只需绑定 1 个自定义域名**（例如 `hub.example.com`）。
+3. 进入 **Settings** → **Domains & Routes** → **Add** → **Custom Domain**，**只需绑定 1 个自定义域名**（例如 `reg.example.com`）。
 4. （可选）绑定完成后，可在 **Domains & Routes** 中关闭默认的 `*.workers.dev` 入口。
 
 ## 使用与测试（只需登录一次）
 
 ```bash
 # 1. 验证未认证请求会被 401 拦截
-curl -i https://hub.example.com/v2/
+curl -i https://reg.example.com/v2/
 
 # 2. 只需登录一次！
-docker login hub.example.com -u <AUTH_USER>
+docker login reg.example.com -u <AUTH_USER>
 
 # 3. 拉取全部 5 大仓库镜像
-# Docker Hub 官方镜像（自动补全 library/）
-docker pull hub.example.com/nginx:alpine
+# Docker Hub 官方镜像（自动补全 library/，前缀 /docker 可写可省略）
+docker pull reg.example.com/docker/nginx:alpine
+docker pull reg.example.com/nginx:alpine
 # Docker Hub 常规镜像
-docker pull hub.example.com/bitnami/redis:latest
-# Docker Hub 显式前缀（也支持 docker.io/）
-docker pull hub.example.com/docker.io/nginx:alpine
+docker pull reg.example.com/docker/bitnami/redis:latest
 
-# GHCR（短前缀或完整域名均可）
-docker pull hub.example.com/ghcr/linuxserver/nginx:latest
-docker pull hub.example.com/ghcr.io/linuxserver/nginx:latest
+# GHCR
+docker pull reg.example.com/ghcr/linuxserver/nginx:latest
 
 # GCR
-docker pull hub.example.com/gcr/google-containers/pause:3.2
-docker pull hub.example.com/gcr.io/google-containers/pause:3.2
+docker pull reg.example.com/gcr/google-containers/pause:3.2
 
 # Quay
-docker pull hub.example.com/quay/prometheus/node-exporter:latest
-docker pull hub.example.com/quay.io/prometheus/node-exporter:latest
+docker pull reg.example.com/quay/prometheus/node-exporter:latest
 
 # K8s
-docker pull hub.example.com/k8s/pause:3.9
-docker pull hub.example.com/registry.k8s.io/pause:3.9
+docker pull reg.example.com/k8s/pause:3.9
 ```

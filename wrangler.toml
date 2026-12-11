@@ -5,16 +5,16 @@ compatibility_date = "2025-01-01"
 # ============================================================================
 # Cloudflare Dashboard 直接导入 GitHub 仓库说明（单域名一次登录）：
 # ----------------------------------------------------------------------------
-# 只需绑定 1 个自定义域名（例如 hub.example.com 或 docker.example.com），
-# 客户端 `docker login` 一次即可拉取 Docker Hub / GHCR / GCR / Quay / K8s。
+# 只需绑定 1 个自定义域名（例如 reg.example.com），
+# 客户端 `docker login reg.example.com` 一次即可拉取 Docker Hub / GHCR / GCR / Quay / K8s。
 #
 # 推荐配置方式（直接在 Cloudflare Dashboard 中配置，无需修改本文件）：
 # 1. Settings -> Domains & Routes -> Add -> Custom Domain，仅需添加 1 个域名：
-#      hub.<你的域名>   （或 docker.<你的域名> 等任意自定义域名）
+#      reg.<你的域名>
 # 2. Settings -> Variables and Secrets -> Add：
 #      - Secret | AUTH_USER       = <自定义登录账号>                （必填）
 #      - Secret | AUTH_PASS       = <自定义登录密码>                （必填）
-#      - Text   | CUSTOM_DOMAIN   = hub.<你的域名>                 （可选，不填则任意已绑定域名均可用）
+#      - Text   | CUSTOM_DOMAIN   = reg.<你的域名>                 （可选，不填则任意已绑定域名均可用）
 #      - Text   | TOKEN_CACHE_TTL = 300                            （可选，默认 300 秒）
 #      - Secret | DOCKER_USER     = <Docker Hub 用户名>            （可选，仅作用于 auth.docker.io）
 #      - Secret | DOCKER_PAT      = <Docker Hub PAT>               （可选，仅作用于 auth.docker.io）
@@ -25,11 +25,11 @@ compatibility_date = "2025-01-01"
 # workers_dev = false
 #
 # routes = [
-#   { pattern = "hub.example.com", custom_domain = true }
+#   { pattern = "reg.example.com", custom_domain = true }
 # ]
 #
 # [vars]
-# CUSTOM_DOMAIN = "hub.example.com"
+# CUSTOM_DOMAIN = "reg.example.com"
 # TOKEN_CACHE_TTL = "300"
 #
 # 本地 CLI 注入敏感凭据命令：
