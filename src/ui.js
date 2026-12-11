@@ -1180,33 +1180,33 @@ export function buildWebUIHtml({ host, hostMode }) {
           <tbody>
             <tr>
               <td><span class="reg-name">Docker Hub 官方<span class="reg-origin">registry-1.docker.io</span></span></td>
-              <td><button type="button" class="example-link" data-example="nginx:alpine">${safeHost}/nginx:alpine</button></td>
-              <td><span class="muted-code">${safeHost}/docker.io/nginx:alpine</span></td>
+              <td><button type="button" class="example-link" data-example="nginx:alpine"><span data-host>${safeHost}</span>/nginx:alpine</button></td>
+              <td><span class="muted-code"><span data-host>${safeHost}</span>/docker.io/nginx:alpine</span></td>
             </tr>
             <tr>
               <td><span class="reg-name">Docker Hub 常规<span class="reg-origin">registry-1.docker.io</span></span></td>
-              <td><button type="button" class="example-link" data-example="bitnami/redis:latest">${safeHost}/bitnami/redis:latest</button></td>
-              <td><span class="muted-code">${safeHost}/docker.io/bitnami/redis:latest</span></td>
+              <td><button type="button" class="example-link" data-example="bitnami/redis:latest"><span data-host>${safeHost}</span>/bitnami/redis:latest</button></td>
+              <td><span class="muted-code"><span data-host>${safeHost}</span>/docker.io/bitnami/redis:latest</span></td>
             </tr>
             <tr>
               <td><span class="reg-name">GHCR<span class="reg-origin">ghcr.io</span></span></td>
-              <td><button type="button" class="example-link" data-example="ghcr.io/linuxserver/nginx:latest">${safeHost}/ghcr/linuxserver/nginx:latest</button></td>
-              <td><span class="muted-code">${safeHost}/ghcr.io/linuxserver/nginx:latest</span></td>
+              <td><button type="button" class="example-link" data-example="ghcr.io/linuxserver/nginx:latest"><span data-host>${safeHost}</span>/ghcr/linuxserver/nginx:latest</button></td>
+              <td><span class="muted-code"><span data-host>${safeHost}</span>/ghcr.io/linuxserver/nginx:latest</span></td>
             </tr>
             <tr>
               <td><span class="reg-name">GCR<span class="reg-origin">gcr.io</span></span></td>
-              <td><button type="button" class="example-link" data-example="gcr.io/google-containers/pause:3.2">${safeHost}/gcr/google-containers/pause:3.2</button></td>
-              <td><span class="muted-code">${safeHost}/gcr.io/google-containers/pause:3.2</span></td>
+              <td><button type="button" class="example-link" data-example="gcr.io/google-containers/pause:3.2"><span data-host>${safeHost}</span>/gcr/google-containers/pause:3.2</button></td>
+              <td><span class="muted-code"><span data-host>${safeHost}</span>/gcr.io/google-containers/pause:3.2</span></td>
             </tr>
             <tr>
               <td><span class="reg-name">Quay<span class="reg-origin">quay.io</span></span></td>
-              <td><button type="button" class="example-link" data-example="quay.io/prometheus/node-exporter:latest">${safeHost}/quay/prometheus/node-exporter:latest</button></td>
-              <td><span class="muted-code">${safeHost}/quay.io/prometheus/node-exporter:latest</span></td>
+              <td><button type="button" class="example-link" data-example="quay.io/prometheus/node-exporter:latest"><span data-host>${safeHost}</span>/quay/prometheus/node-exporter:latest</button></td>
+              <td><span class="muted-code"><span data-host>${safeHost}</span>/quay.io/prometheus/node-exporter:latest</span></td>
             </tr>
             <tr>
               <td><span class="reg-name">Kubernetes<span class="reg-origin">registry.k8s.io</span></span></td>
-              <td><button type="button" class="example-link" data-example="registry.k8s.io/pause:3.9">${safeHost}/k8s/pause:3.9</button></td>
-              <td><span class="muted-code">${safeHost}/registry.k8s.io/pause:3.9</span></td>
+              <td><button type="button" class="example-link" data-example="registry.k8s.io/pause:3.9"><span data-host>${safeHost}</span>/k8s/pause:3.9</button></td>
+              <td><span class="muted-code"><span data-host>${safeHost}</span>/registry.k8s.io/pause:3.9</span></td>
             </tr>
           </tbody>
         </table>
@@ -1245,7 +1245,7 @@ export function buildWebUIHtml({ host, hostMode }) {
               <button type="button" class="icon-btn" data-copy-target="cfg-docker-login">复制命令</button>
             </div>
             <p class="config-note">登录一次后，当前用户下所有 <code>docker pull</code>、<code>docker compose</code>、<code>docker build</code> 都会自动携带代理凭据。</p>
-            <pre class="code-line" id="cfg-docker-login">docker login ${safeHost} -u &lt;AUTH_USER&gt;</pre>
+            <pre class="code-line" id="cfg-docker-login">docker login <span data-host>${safeHost}</span> -u &lt;AUTH_USER&gt;</pre>
           </div>
 
           <div class="config-block">
@@ -1255,7 +1255,7 @@ export function buildWebUIHtml({ host, hostMode }) {
             </div>
             <p class="config-note">通过环境变量集中管理代理域名，后续迁移或切换仓库只需改一行 <code>.env</code>。</p>
             <pre class="code-line" id="cfg-docker-compose"># .env
-REGISTRY=${safeHost}
+REGISTRY=<span data-host>${safeHost}</span>
 
 # docker-compose.yml
 services:
@@ -1324,9 +1324,9 @@ services:
               <span class="config-block-title">1. Namespace 全局默认 <code>imagePullSecrets</code>（YAML 直接写代理域名时）</span>
               <button type="button" class="icon-btn" data-copy-target="cfg-k8s-secret">复制命令</button>
             </div>
-            <p class="config-note">将凭据绑定到 Namespace 的 <code>default</code> ServiceAccount 后，该命名空间内所有 Pod 拉取 <code>${safeHost}/...</code> 镜像时无需逐个声明 <code>imagePullSecrets</code>。</p>
+            <p class="config-note">将凭据绑定到 Namespace 的 <code>default</code> ServiceAccount 后，该命名空间内所有 Pod 拉取 <code><span data-host>${safeHost}</span>/...</code> 镜像时无需逐个声明 <code>imagePullSecrets</code>。</p>
             <pre class="code-line" id="cfg-k8s-secret">kubectl create secret docker-registry proxy-regcred \\
-  --docker-server=${safeHost} \\
+  --docker-server=<span data-host>${safeHost}</span> \\
   --docker-username=&lt;AUTH_USER&gt; \\
   --docker-password=&lt;AUTH_PASS&gt; \\
   -n default
@@ -1344,10 +1344,10 @@ kubectl patch serviceaccount default -n default \\
             <pre class="code-line" id="cfg-k3s-yaml">mirrors:
   docker.io:
     endpoint:
-      - "https://${safeHost}"
+      - "https://<span data-host>${safeHost}</span>"
 
 configs:
-  "${safeHost}":
+  "<span data-host>${safeHost}</span>":
     auth:
       username: "&lt;AUTH_USER&gt;"
       password: "&lt;AUTH_PASS&gt;"</pre>
@@ -1367,6 +1367,14 @@ configs:
   <script>
     (function () {
       const CONFIG = ${clientConfig};
+      // 优先使用浏览器实际访问的域名（兼容国内 CDN 回源改写 Host 头的场景）
+      if (typeof window !== "undefined" && window.location && window.location.host) {
+        CONFIG.host = window.location.host;
+      }
+      document.title = "Docker 镜像代理 · " + CONFIG.host;
+      document.querySelectorAll("[data-host]").forEach((el) => {
+        el.textContent = CONFIG.host;
+      });
 
       const UPSTREAM_REGISTRIES = {
         "docker.io": { name: "Docker Hub", origin: "docker.io", shortPrefix: "", fullPrefix: "docker.io", isDockerHub: true },
