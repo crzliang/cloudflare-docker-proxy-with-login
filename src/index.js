@@ -21,6 +21,8 @@
  *    跟随重定向时绝不携带任何 Authorization 头，并流式返回响应体。
  */
 
+import { renderWebUIResponse } from "./ui.js";
+
 /** 默认上游（无路径前缀时默认代理到 Docker Hub） */
 const DEFAULT_UPSTREAM = Object.freeze({
   upstreamOrigin: "https://registry-1.docker.io",
@@ -124,7 +126,39 @@ export default {
       );
     }
 
-    // 2. 拦截所有进入 Worker 的请求，执行独立的 Basic Auth 校验
+    // 2. 校验域名并解析路由模式（支持单域名统一登录模式 + 兼容传统多子域名模式）
+    const incomingUrl = new URL(request.url);
+    const customDomain = normalizeDomain(env.CUSTOM_DOMAIN);
+    const hostMode = resolveHostMode(incomingUrl.hostname, customDomain);
+
+    // 3. 公开主页 Web UI（仅 GET/HEAD /、/index.html 与 /favicon.ico 免鉴权，所有 /v2/* 及其他路径严格执行 Basic Auth）
+    if (
+      (incomingUrl.pathname === "/" ||
+        incomingUrl.pathname === "/index.html" ||
+        incomingUrl.pathname === "/favicon.ico") &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      if (!hostMode) {
+        return jsonError(
+          404,
+          "NAME_UNKNOWN",
+          `Unknown registry host: ${incomingUrl.hostname}`
+        );
+      }
+      if (incomingUrl.pathname === "/favicon.ico") {
+        return new Response(null, {
+          status: 204,
+          headers: { "Cache-Control": "public, max-age=86400" },
+        });
+      }
+      return renderWebUIResponse({
+        host: incomingUrl.host,
+        hostMode,
+        method: request.method,
+      });
+    }
+
+    // 4. 拦截所有非公开主页请求（含 /v2/*），执行独立的 Basic Auth 校验
     const isAuthenticated = await verifyClientBasicAuth(
       request.headers.get("Authorization"),
       env.AUTH_USER,
@@ -135,10 +169,6 @@ export default {
       return unauthorizedClientResponse();
     }
 
-    // 3. 校验域名并解析路由模式（支持单域名统一登录模式 + 兼容传统多子域名模式）
-    const incomingUrl = new URL(request.url);
-    const customDomain = normalizeDomain(env.CUSTOM_DOMAIN);
-    const hostMode = resolveHostMode(incomingUrl.hostname, customDomain);
     if (!hostMode) {
       return jsonError(
         404,
@@ -147,7 +177,7 @@ export default {
       );
     }
 
-    // 4. 鉴权通过后，立即剥离客户端的 Authorization 请求头（构建干净的上游请求头）
+    // 5. 鉴权通过后，立即剥离客户端的 Authorization 请求头（构建干净的上游请求头）
     //    确保自有凭据绝对不会透传给任何上游仓库或重定向目标
     const sanitizedHeaders = buildSanitizedUpstreamHeaders(request.headers);
 

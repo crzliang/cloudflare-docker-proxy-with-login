@@ -17,9 +17,26 @@
 
   > 注：如果仍配置了根域名 `CUSTOM_DOMAIN=example.com` 并绑定了 `ghcr/gcr/quay/k8s.example.com`，代码亦向下兼容多子域名模式。
 
+- **内置公开 Web UI（零构建）**：直接浏览器访问代理域名首页（`/`）即可打开清爽的 Web 界面，包含「首页（快速开始 + 镜像命令转换器）」、「Docker / K8s 全局配置（含 containerd `hosts.toml` 透明加速一键脚本与本地 Base64 生成）」、「上游仓库支持情况」三个标签页；所有 `/v2/*` 镜像拉取接口仍严格保持 Basic Auth 鉴权。
 - **Worker 独立 Basic Auth 鉴权**：使用 `SHA-256 + crypto.subtle.timingSafeEqual` 常量时间比对 `AUTH_USER` / `AUTH_PASS`，校验通过后立即剥离客户端 `Authorization` 头，绝不透传给任何上游。
 - **后台自动换取上游 Bearer Token**：拦截上游 `401 WWW-Authenticate: Bearer ...`，在 Worker 内部向认证服务器换取 Token 并利用 `caches.default` 缓存（默认 5 分钟）；若配置了 `DOCKER_USER` 和 `DOCKER_PAT`，仅在向 `auth.docker.io` 请求 Token 时附带 Basic Auth，其余上游保持匿名。
 - **Blob 301/302/307/308 内部重定向跟随**：使用 `redirect: "manual"` 手动跟随跳转（如 S3/R2/Azure/GCS 预签名链接及 `registry.k8s.io` 区域跳转），跟随重定向时不携带任何 `Authorization` 头并流式返回响应体。
+
+## Web UI 预览
+
+浏览器直接访问代理域名即可使用内置 Web UI（仅 `/v2/*` 拉取接口需要 Basic Auth 鉴权）：
+
+### 首页（快速开始 + 镜像命令转换器）
+
+![Web UI 首页](docs/images/ui-home.png)
+
+### Docker / Kubernetes 全局配置
+
+![Docker / K8s 全局配置](docs/images/ui-config.png)
+
+### 上游仓库支持情况
+
+![上游仓库支持情况](docs/images/ui-registries.png)
 
 ## Cloudflare Dashboard 导入部署步骤
 
